@@ -1,0 +1,34 @@
+[package]
+name = "KeyStrike"
+version = "0.1.0"
+edition = "2021"
+authors = ["Siddharth <siddharthkakade7777@gmail.com>"]
+description = "A blazing fast terminal-native speed typing test with WPM tracking, accuracy stats, and a local leaderboard"
+license = "MIT"
+repository = "https://github.com/Siddharthk17/KeyStrike"
+homepage = "https://github.com/Siddharthk17/KeyStrike"
+keywords = ["typing", "wpm", "terminal", "tui", "speed"]
+categories = ["command-line-utilities", "games"]
+readme = "README.md"
+exclude = [".gitignore"]
+
+[[bin]]
+name = "KeyStrike"
+path = "src/main.rs"
+
+[dependencies]
+crossterm = "0.27"
+ratatui = "0.26"
+rand = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+dirs = "5.0"
+unicode-width = "0.1"
+clap = { version = "4.5", features = ["derive"] }
+anyhow = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
