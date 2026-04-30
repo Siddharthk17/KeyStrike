@@ -2,7 +2,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Cell, Gauge, Paragraph, Row, Table, TableState},
+    widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState},
     Frame,
 };
 
@@ -14,6 +14,8 @@ const LOGO: &[&str] = &[
     "██║  ██╗███████╗   ██║   ███████║   ██║   ██║  ██║██║██║  ██╗███████╗",
     "╚═╝  ╚═╝╚══════╝   ╚═╝   ╚══════╝   ╚═╝   ╚═╝  ╚═╝╚═╝╚═╝  ╚═╝╚══════╝",
 ];
+
+
 
 pub fn draw(frame: &mut Frame, app: &crate::app::App) {
     let area = frame.size();
@@ -42,6 +44,16 @@ pub fn draw(frame: &mut Frame, app: &crate::app::App) {
 }
 
 fn draw_main_menu(frame: &mut Frame, app: &crate::app::App) {
+    const MENU_BLOCK_HEIGHT: u16 = 23;
+    let menu_area = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Min(0),
+            Constraint::Length(MENU_BLOCK_HEIGHT.min(frame.size().height)),
+            Constraint::Min(0),
+        ])
+        .split(frame.size())[1];
+
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -52,10 +64,8 @@ fn draw_main_menu(frame: &mut Frame, app: &crate::app::App) {
             Constraint::Length(1),  // language
             Constraint::Length(2),  // padding
             Constraint::Length(1),  // footer
-            Constraint::Min(0),
         ])
-        .margin(2)
-        .split(frame.size());
+        .split(menu_area);
 
     // Center content horizontally
     let center_layout = |rect| {
@@ -71,58 +81,113 @@ fn draw_main_menu(frame: &mut Frame, app: &crate::app::App) {
 
     // 1. Animated Logo
     let elapsed = app.app_start_time.elapsed().as_secs_f64();
+    let f = elapsed * 25.0; // 40ms per frame equivalent
+    
+    struct SplashTheme {
+        wave: (f64, f64, f64),
+        settled: (u8, u8, u8),
+    }
+
+    let themes = [
+        SplashTheme { wave: (0.0, 1.5, 1.0), settled: (0, 80, 120) }, // Original Teal
+        SplashTheme { wave: (1.5, 0.0, 1.0), settled: (120, 0, 80) }, // Cyberpunk Magenta
+        SplashTheme { wave: (1.5, 0.5, 0.0), settled: (120, 30, 0) }, // Crimson Forge
+        SplashTheme { wave: (1.0, 0.0, 1.5), settled: (60, 0, 120) }, // Amethyst Void
+        SplashTheme { wave: (0.5, 1.5, 0.0), settled: (30, 100, 0) }, // Toxic Glow
+        SplashTheme { wave: (1.5, 1.2, 0.0), settled: (120, 90, 0) }, // Golden Dawn
+        SplashTheme { wave: (1.5, 1.5, 1.5), settled: (80, 80, 80) }, // Ghost White
+    ];
+
+    let pid = std::process::id() as usize;
+    let current_theme = &themes[pid % themes.len()];
+
     let mut logo_lines = Vec::new();
+    let w = LOGO[0].chars().count() as f64;
+    let h = LOGO.len() as f64;
+    
+    let mut all_done = true;
 
-    // Smooth breathing base
-    let breathe = (elapsed * 1.5).sin() * 0.5 + 0.5;
-
-    // Scanner position sweeps left to right
-    let logo_width = LOGO[0].len() as f64;
-    let scan_speed = 30.0;
-    let scanner_pos = (elapsed * scan_speed).rem_euclid(logo_width * 2.0) - (logo_width * 0.5);
-
-    for line_str in LOGO.iter() {
+    for (y, line_str) in LOGO.iter().enumerate() {
         let mut spans = Vec::new();
         for (x, c) in line_str.chars().enumerate() {
-            if c == ' ' {
-                spans.push(Span::raw(" "));
-                continue;
+            let x_f = x as f64;
+            let y_f = y as f64;
+            
+            // Dual focal points (w*0.3 and w*0.7) for overlapping sonar pulses
+            let d1 = (x_f - w * 0.3).hypot(y_f * 2.5 - h / 2.0);
+            let d2 = (x_f - w * 0.7).hypot(y_f * 2.5 - h / 2.0);
+            
+            // Wave radius expanding over time, offset by 20 frames
+            let r1 = f * 1.5;
+            let r2 = (f - 20.0) * 1.5;
+            let mut g: f64 = 0.0;
+            
+            let is_done = r2 > w + 10.0;
+            if !is_done {
+                all_done = false;
             }
 
-            // Base color: elegant muted dark tech blue/purple
-            let mut r = 40.0 + breathe * 10.0;
-            let mut g = 40.0 + breathe * 15.0;
-            let mut b = 150.0 + breathe * 30.0;
+            let mut char_to_draw = c;
+            let mut color_r = 0;
+            let mut color_g = 0;
+            let mut color_b = 0;
 
-            // Shimmering scanner effect
-            let dist = (x as f64 - scanner_pos).abs();
-            let highlight = if dist < 12.0 {
-                // Smooth falloff for the glowing edge
-                ((12.0 - dist) / 12.0).powi(2)
+            if c != ' ' {
+                // Calculate light bleed at wave intersection for Pulse 1
+                if d1 < r1 && d1 > r1 - 8.0 {
+                    g += (255.0 - (r1 - d1) * 30.0).max(0.0);
+                }
+                
+                // Calculate light bleed at wave intersection for Pulse 2
+                if d2 < r2 && d2 > r2 - 8.0 {
+                    g += (255.0 - (r2 - d2) * 30.0).max(0.0);
+                }
+
+                if g > 0.0 {
+                    // Render active sonar wavefront
+                    color_r = (g * current_theme.wave.0).min(255.0) as u8;
+                    color_g = (g * current_theme.wave.1).min(255.0) as u8;
+                    color_b = (g * current_theme.wave.2).min(255.0) as u8;
+                } else if d1 <= r1 - 8.0 || d2 <= r2 - 8.0 {
+                    // Settled finalized payload
+                    color_r = current_theme.settled.0;
+                    color_g = current_theme.settled.1;
+                    color_b = current_theme.settled.2;
+                } else {
+                    // Pitch black abyss
+                    char_to_draw = ' ';
+                }
             } else {
-                0.0
-            };
+                char_to_draw = ' ';
+            }
 
-            // Add pure bright cyan/white glow based on highlight
-            r += highlight * 150.0;
-            g += highlight * 215.0;
-            b += highlight * 105.0;
-
-            let color = Color::Rgb(
-                r.clamp(0.0, 255.0) as u8,
-                g.clamp(0.0, 255.0) as u8,
-                b.clamp(0.0, 255.0) as u8,
-            );
-
-            spans.push(Span::styled(
-                c.to_string(),
-                Style::default().fg(color).add_modifier(Modifier::BOLD),
-            ));
+            if char_to_draw == ' ' && color_r == 0 && color_g == 0 && color_b == 0 {
+                spans.push(Span::raw(" "));
+            } else {
+                let color = Color::Rgb(color_r, color_g, color_b);
+                spans.push(Span::styled(
+                    char_to_draw.to_string(),
+                    Style::default().fg(color).add_modifier(Modifier::BOLD),
+                ));
+            }
         }
         logo_lines.push(Line::from(spans));
     }
 
     let logo_p = Paragraph::new(logo_lines).alignment(Alignment::Center);
+
+    if !all_done && f <= 300.0 {
+        // Splash screen: Center the logo vertically and horizontally absolute
+        let vertical_layout = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(LOGO.len() as u16)])
+            .flex(ratatui::layout::Flex::Center)
+            .split(frame.size());
+            
+        frame.render_widget(logo_p, vertical_layout[0]);
+        return;
+    }
+
     frame.render_widget(logo_p, chunks[0]);
 
     // 2. Subtitle
@@ -286,11 +351,11 @@ fn draw_typing(frame: &mut Frame, app: &crate::app::App) {
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1), // header
-            Constraint::Length(3), // timer bar
             Constraint::Min(3),    // word area
+            Constraint::Length(1), // thin progress line
             Constraint::Length(1), // footer
         ])
-        .margin(2)
+        .margin(1)
         .split(frame.size());
 
     // 1. Header
@@ -331,36 +396,27 @@ fn draw_typing(frame: &mut Frame, app: &crate::app::App) {
         header_layout[1],
     );
 
-    // 2. Timer Bar / Progress Bar
-    let (progress, label) = match app.config.mode {
+    // 2. Progress value
+    let progress = match app.config.mode {
         crate::config::GameMode::Time => {
             let remain = app.game.time_remaining_secs();
-            let p = (remain / app.config.duration_secs as f64).clamp(0.0, 1.0);
-            (p, format!("{:.0}s remaining", remain))
+            (remain / app.config.duration_secs as f64).clamp(0.0, 1.0)
         }
-        crate::config::GameMode::Words => {
-            let p =
-                (app.game.current_word_index as f64 / app.config.word_count as f64).clamp(0.0, 1.0);
-            (
-                p,
-                format!(
-                    "{} / {}",
-                    app.game.current_word_index, app.config.word_count
-                ),
-            )
-        }
+        crate::config::GameMode::Words =>
+            (app.game.current_word_index as f64 / app.config.word_count as f64).clamp(0.0, 1.0),
     };
 
-    let gauge = Gauge::default()
-        .block(Block::default().borders(Borders::NONE))
-        .gauge_style(Style::default().fg(Color::Cyan).bg(Color::DarkGray))
-        .ratio(progress)
-        .label(label);
-    frame.render_widget(gauge, chunks[1]);
-
     // 3. Word Area
-    let words_rect = chunks[2];
-    let width = words_rect.width as usize;
+    let words_rect = chunks[1];
+    let width = words_rect.width.saturating_sub(2) as usize;
+    let cursor_pulse =
+        ((app.app_start_time.elapsed().as_secs_f64() * 8.0).sin() * 0.5 + 0.5).clamp(0.0, 1.0);
+    let cursor_bg = if cursor_pulse > 0.5 {
+        Color::Rgb(126, 211, 152)
+    } else {
+        Color::Rgb(92, 184, 122)
+    };
+    let cursor_fg = Color::Rgb(16, 22, 18);
 
     let mut lines: Vec<Line> = Vec::new();
     let mut current_line: Vec<Span> = Vec::new();
@@ -387,7 +443,6 @@ fn draw_typing(frame: &mut Frame, app: &crate::app::App) {
         if w_idx < app.game.current_word_index {
             // Completed word
             let typed = &app.game.typed_words[w_idx];
-            let _is_correct = app.game.word_correct[w_idx];
 
             // Render the target word characters, highlighting errors
             for (i, c) in target_word.chars().enumerate() {
@@ -442,10 +497,13 @@ fn draw_typing(frame: &mut Frame, app: &crate::app::App) {
                         ));
                     }
                 } else if i == input.len() {
-                    // Cursor is on this character
+                    // Vim-like block cursor with a subtle pulse.
                     current_line.push(Span::styled(
                         c.to_string(),
-                        Style::default().fg(Color::Black).bg(Color::White),
+                        Style::default()
+                            .fg(cursor_fg)
+                            .bg(cursor_bg)
+                            .add_modifier(Modifier::BOLD),
                     ));
                 } else {
                     current_line.push(Span::styled(
@@ -465,7 +523,10 @@ fn draw_typing(frame: &mut Frame, app: &crate::app::App) {
                 current_line_len += input.len() - target_word.len();
 
                 // Cursor block at the end
-                current_line.push(Span::styled("▌", Style::default().fg(Color::White)));
+                current_line.push(Span::styled(
+                    "█",
+                    Style::default().fg(cursor_bg).add_modifier(Modifier::BOLD),
+                ));
                 current_line_len += 1;
             }
 
@@ -479,22 +540,55 @@ fn draw_typing(frame: &mut Frame, app: &crate::app::App) {
             current_line_len += target_word.len();
         }
     }
+
     if !current_line.is_empty() {
         lines.push(Line::from(current_line));
     }
 
-    // Scroll window: show active line and lines around it
     let height = words_rect.height as usize;
-    let max_lines = height.max(1);
-
-    let start_line = active_line_idx.saturating_sub(1);
+    let max_lines = height.clamp(1, 3);
+    let start_line = active_line_idx.saturating_sub(max_lines / 2);
 
     let end_line = (start_line + max_lines).min(lines.len());
     let visible_lines = &lines[start_line..end_line];
 
-    frame.render_widget(Paragraph::new(visible_lines.to_vec()), words_rect);
+    let centered_words_rect = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Min(0),
+            Constraint::Length((visible_lines.len() as u16).max(1).min(words_rect.height)),
+            Constraint::Min(0),
+        ])
+        .split(words_rect)[1];
 
-    // 4. Footer
+    frame.render_widget(
+        Paragraph::new(visible_lines.to_vec())
+            .alignment(Alignment::Center)
+            .style(Style::default().add_modifier(Modifier::BOLD)),
+        centered_words_rect,
+    );
+
+    // 4. Thin bottom progress line
+    let bar_width = chunks[2].width as usize;
+    let filled = ((bar_width as f64) * progress).round() as usize;
+    let filled = filled.min(bar_width);
+    let progress_color = match app.config.mode {
+        crate::config::GameMode::Time if progress > 0.50 => Color::Rgb(60, 200, 120),
+        crate::config::GameMode::Time if progress > 0.20 => Color::Rgb(235, 196, 70),
+        crate::config::GameMode::Time => Color::Rgb(235, 95, 95),
+        crate::config::GameMode::Words => Color::Rgb(80, 170, 230),
+    };
+    let thin_line = format!(
+        "{}{}",
+        "━".repeat(filled),
+        "─".repeat(bar_width.saturating_sub(filled))
+    );
+    frame.render_widget(
+        Paragraph::new(Span::styled(thin_line, Style::default().fg(progress_color))),
+        chunks[2],
+    );
+
+    // 5. Footer
     let footer = Paragraph::new("[tab] restart   [esc] menu   [ctrl+c] quit")
         .alignment(Alignment::Center)
         .style(Style::default().fg(Color::DarkGray));
@@ -537,8 +631,8 @@ fn draw_results(frame: &mut Frame, result: &crate::stats::TestResult, is_pb: boo
         current_chunk += 1;
     }
 
-    // Big WPM (simplified for now, using standard text due to space limits, but could use ascii art)
-    let wpm_text = format!("{:.1}\nwpm", result.wpm);
+    let wpm_text = format!("{:.1}
+wpm", result.wpm);
     let wpm_p = Paragraph::new(wpm_text).alignment(Alignment::Center).style(
         Style::default()
             .fg(Color::Cyan)
@@ -547,113 +641,106 @@ fn draw_results(frame: &mut Frame, result: &crate::stats::TestResult, is_pb: boo
     frame.render_widget(wpm_p, chunks[current_chunk]);
     current_chunk += 1;
 
-    // Stats Grid
-    let stats_text = vec![
-        Line::from(vec![
-            Span::styled(
-                format!("{:<15}", "raw wpm"),
-                Style::default().fg(Color::DarkGray),
-            ),
-            Span::styled(
-                format!("{:<10.1}", result.raw_wpm),
-                Style::default().fg(Color::White),
-            ),
-            Span::raw("│  "),
-            Span::styled(
-                format!("{:<15}", "accuracy"),
-                Style::default().fg(Color::DarkGray),
-            ),
-            Span::styled(
-                format!("{:<10.1}%", result.accuracy),
-                Style::default().fg(Color::White),
-            ),
+    // Stats Grid (table keeps labels/values perfectly aligned)
+    let label_style = Style::default().fg(Color::DarkGray);
+    let value_style = Style::default().fg(Color::White);
+    let stats_rows = vec![
+        Row::new(vec![
+            Cell::from(Span::styled("raw wpm", label_style)),
+            Cell::from(Span::styled(format!("{:.1}", result.raw_wpm), value_style)),
+            Cell::from(Span::styled("accuracy", label_style)),
+            Cell::from(Span::styled(format!("{:.1}%", result.accuracy), value_style)),
         ]),
-        Line::from(vec![
-            Span::styled(
-                format!("{:<15}", "consistency"),
-                Style::default().fg(Color::DarkGray),
-            ),
-            Span::styled(
-                format!("{:<10.0}%", result.consistency),
-                Style::default().fg(Color::White),
-            ),
-            Span::raw("│  "),
-            Span::styled(
-                format!("{:<15}", "correct"),
-                Style::default().fg(Color::DarkGray),
-            ),
-            Span::styled(
-                format!("{} words", result.correct_words),
-                Style::default().fg(Color::White),
-            ),
+        Row::new(vec![
+            Cell::from(Span::styled("consistency", label_style)),
+            Cell::from(Span::styled(format!("{:.0}%", result.consistency), value_style)),
+            Cell::from(Span::styled("correct", label_style)),
+            Cell::from(Span::styled(format!("{} words", result.correct_words), value_style)),
         ]),
-        Line::from(vec![
-            Span::styled(
-                format!("{:<15}", "incorrect"),
-                Style::default().fg(Color::DarkGray),
-            ),
-            Span::styled(
-                format!("{:<10}", result.incorrect_words),
-                Style::default().fg(Color::White),
-            ),
-            Span::raw("│  "),
-            Span::styled(
-                format!("{:<15}", "time"),
-                Style::default().fg(Color::DarkGray),
-            ),
-            Span::styled(
-                format!("{:<10.1}s", result.duration_secs),
-                Style::default().fg(Color::White),
-            ),
+        Row::new(vec![
+            Cell::from(Span::styled("incorrect", label_style)),
+            Cell::from(Span::styled(result.incorrect_words.to_string(), value_style)),
+            Cell::from(Span::styled("time", label_style)),
+            Cell::from(Span::styled(format!("{:.1}s", result.duration_secs), value_style)),
         ]),
     ];
-    let stats_p = Paragraph::new(stats_text).alignment(Alignment::Center);
-    frame.render_widget(stats_p, chunks[current_chunk]);
+    let stats_table = Table::new(
+        stats_rows,
+        [
+            Constraint::Length(12),
+            Constraint::Length(12),
+            Constraint::Length(12),
+            Constraint::Length(12),
+        ],
+    )
+    .column_spacing(2);
+    frame.render_widget(stats_table, chunks[current_chunk]);
     current_chunk += 1;
 
-    // Chart
-    use ratatui::symbols;
-    use ratatui::widgets::{Chart, Dataset, GraphType};
+    // Chart (connected line, no dotted ellipsis look)
+    use ratatui::widgets::canvas::{Canvas, Line as CanvasLine};
 
-    let wpm_data: Vec<(f64, f64)> = result.wpm_snapshots.clone();
-    let max_wpm = wpm_data.iter().map(|&(_, w)| w).fold(0.0f64, f64::max);
-    let max_time = result.duration_secs;
+    let mut wpm_data: Vec<(f64, f64)> = result.wpm_snapshots.clone();
+    wpm_data.sort_by(|a, b| {
+        a.0.partial_cmp(&b.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    if wpm_data.is_empty() {
+        wpm_data.push((0.0, result.wpm));
+        wpm_data.push((result.duration_secs.max(1.0), result.wpm));
+    } else {
+        if wpm_data[0].0 > 0.0 {
+            let first_wpm = wpm_data[0].1;
+            wpm_data.insert(0, (0.0, first_wpm));
+        }
+        if wpm_data[wpm_data.len() - 1].0 < result.duration_secs {
+            let last_wpm = wpm_data[wpm_data.len() - 1].1;
+            wpm_data.push((result.duration_secs, last_wpm));
+        }
+    }
 
-    let datasets = vec![Dataset::default()
-        .name("WPM")
-        .marker(symbols::Marker::Braille)
-        .graph_type(GraphType::Line)
-        .style(Style::default().fg(Color::Cyan))
-        .data(&wpm_data)];
+    let max_wpm = wpm_data.iter().map(|&(_, w)| w).fold(0.0f64, f64::max).max(50.0);
+    let max_time = result.duration_secs.max(1.0);
 
-    let chart = Chart::new(datasets)
-        .block(
-            Block::default()
-                .title(" WPM over time ")
-                .borders(Borders::ALL),
-        )
-        .x_axis(
-            ratatui::widgets::Axis::default()
-                .title("Time")
-                .style(Style::default().fg(Color::DarkGray))
-                .bounds([0.0, max_time])
-                .labels(vec![
-                    Span::raw("0s"),
-                    Span::raw(format!("{:.0}s", max_time)),
-                ]),
-        )
-        .y_axis(
-            ratatui::widgets::Axis::default()
-                .title("WPM")
-                .style(Style::default().fg(Color::DarkGray))
-                .bounds([0.0, max_wpm.max(50.0)])
-                .labels(vec![
-                    Span::raw("0"),
-                    Span::raw(format!("{:.0}", max_wpm.max(50.0))),
-                ]),
-        );
+    let chart_block = Block::default()
+        .title(" WPM over time ")
+        .borders(Borders::ALL);
+    let chart_inner = chart_block.inner(chunks[current_chunk]);
+    frame.render_widget(chart_block, chunks[current_chunk]);
 
-    frame.render_widget(chart, chunks[current_chunk]);
+    let chart_canvas = Canvas::default()
+        .x_bounds([0.0, max_time])
+        .y_bounds([0.0, max_wpm])
+        .paint(|ctx| {
+            ctx.draw(&CanvasLine {
+                x1: 0.0,
+                y1: 0.0,
+                x2: max_time,
+                y2: 0.0,
+                color: Color::DarkGray,
+            });
+            ctx.draw(&CanvasLine {
+                x1: 0.0,
+                y1: 0.0,
+                x2: 0.0,
+                y2: max_wpm,
+                color: Color::DarkGray,
+            });
+
+            for segment in wpm_data.windows(2) {
+                let (x1, y1) = segment[0];
+                let (x2, y2) = segment[1];
+                ctx.draw(&CanvasLine {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    color: Color::Cyan,
+                });
+            }
+        });
+
+    frame.render_widget(chart_canvas, chart_inner);
     current_chunk += 1;
 
     // Footer
